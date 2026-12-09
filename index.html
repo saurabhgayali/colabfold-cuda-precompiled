@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ColabFold-CUDA Web Runner & Structure Viewer</title>
+  <script src="https://3Dmol.csb.pitt.edu/build/3Dmol-min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    :root {
+      --bg: #0d1117; --panel: #161b22; --border: #30363d;
+      --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+      --green: #3fb950; --warn: #d29922; --red: #f85149;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; border: 1px solid var(--border); }
+    .badge.gpu { background: rgba(63,185,80,0.15); color: var(--green); border-color: var(--green); }
+    .badge.cpu { background: rgba(210,153,34,0.15); color: var(--warn); border-color: var(--warn); }
+    .grid { display: grid; grid-template-columns: 380px 1fr; gap: 20px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+    input, select, textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; border-radius: 6px; font-size: 0.9rem; }
+    textarea { font-family: monospace; min-height: 92px; resize: vertical; }
+    .row { display: flex; gap: 10px; }
+    .row > div { flex: 1; }
+    button { background: #238636; color: #fff; border: none; padding: 10px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; width: 100%; margin-top: 14px; }
+    button:hover { background: #2ea043; }
+    button.secondary { background: #21262d; border: 1px solid var(--border); color: var(--text); width: auto; margin-top: 0; }
+    button.secondary:hover { background: #30363d; }
+    #viewer { width: 100%; height: 420px; position: relative; background: #010409; border-radius: 8px; border: 1px solid var(--border); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+    .legend { display: flex; gap: 10px; font-size: 0.78rem; margin-top: 8px; flex-wrap: wrap; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+    .metric-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center; }
+    .metric-val { font-size: 1.25rem; font-weight: 700; color: var(--accent); }
+    .metric-lbl { font-size: 0.75rem; color: var(--muted); }
+    .status-log { font-family: monospace; font-size: 0.82rem; background: var(--bg); padding: 10px; border-radius: 6px; border: 1px solid var(--border); margin-top: 10px; white-space: pre-wrap; }
+    .notice { font-size: 0.82rem; color: var(--muted); background: rgba(88,166,255,0.08); border: 1px solid rgba(88,166,255,0.3); padding: 10px; border-radius: 6px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>🧬 ColabFold-CUDA Web Runner</h1>
+      <div style="font-size:0.85rem;color:var(--muted);">Native C++/CUDA 12 Protein Structure Prediction via GitHub Actions</div>
+    </div>
+    <div id="hwBadge" class="badge cpu">Detecting runner environment...</div>
+  </header>
+
+  <div class="notice">
+    <strong>Hardware Note:</strong> Precompiled CUDA 12 inference binaries require an NVIDIA GPU (<code>sm_75</code>–<code>sm_90</code>). Organizations with <strong>GitHub Team/Enterprise</strong> can select GitHub-hosted GPU runners (e.g., <code>gpu-t4-4-core</code>, <code>gpu-a100</code>), or connect a local GPU as <code>self-hosted</code>. On CPU-only runners (<code>ubuntu-latest</code>), select <strong>CPU Featuriser / Dry-Run</strong>.
+  </div>
+
+  <div class="grid">
+    <!-- Left Control Panel -->
+    <div>
+      <div class="card">
+        <h3 style="margin-top:0;">1. GitHub PAT & Runner</h3>
+        <label>Repository (owner/repo)</label>
+        <input id="repoInput" placeholder="saurabhgayali/colabfold-cuda-precompiled" />
+        <label>GitHub Personal Access Token (repo + workflow scope)</label>
+        <input id="patInput" type="password" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" />
+        <div class="row">
+          <div>
+            <label>Runner Environment</label>
+            <select id="runnerSelect" onchange="onRunnerChange()">
+              <option value="gpu-t4-4-core">GitHub Team GPU (T4)</option>
+              <option value="gpu-a100">GitHub Team GPU (A100)</option>
+              <option value="self-hosted">Self-Hosted NVIDIA GPU</option>
+              <option value="ubuntu-latest">CPU-Only (ubuntu-latest)</option>
+            </select>
+          </div>
+          <div>
+            <label>Execution Mode</label>
+            <select id="modeSelect">
+              <option value="fold">GPU Fold (CUDA 12)</option>
+              <option value="featurise_cpu">CPU Featurise / Verify</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">2. Sequence & Model</h3>
+        <div class="row">
+          <div>
+            <label>Precompiled Binary</label>
+            <select id="binarySelect" onchange="onBinaryChange()">
+              <option value="cf-af3">cf-af3 (GPU: AF3/Boltz2/Chai1)</option>
+              <option value="cf-af2">cf-af2 (GPU: AlphaFold 2)</option>
+              <option value="cf-ef2">cf-ef2 (GPU: ESMFold 2)</option>
+              <option value="cf-bioemu2">cf-bioemu2 (GPU: BioEmu 2)</option>
+              <option value="cf-rfd4p">cf-rfd4p (GPU: RFD4-Proteina)</option>
+              <option value="cf-msap">cf-msap (GPU: MSA Pairformer)</option>
+              <option value="cf-mfold">cf-mfold (GPU: MarinFold)</option>
+            </select>
+          </div>
+          <div id="modelWrap">
+            <label>AF3-Lineage Checkpoint</label>
+            <select id="modelSelect">
+              <option value="boltz2">boltz2 (Open Weights)</option>
+              <option value="chai1">chai1</option>
+              <option value="protenix2">protenix2</option>
+              <option value="af3">af3 (Academic Terms)</option>
+            </select>
+          </div>
+        </div>
+
+        <label>Protein Sequence (use : for multimers)</label>
+        <textarea id="seqInput">GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE</textarea>
+
+        <div class="row" style="margin-top:8px;">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" id="searchCheck" checked style="width:auto;" /> Run MMseqs2 (--search)
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" id="termsCheck" style="width:auto;" /> Accept AF3 Terms
+          </label>
+        </div>
+
+        <button id="runBtn" onclick="dispatchJob()">▶ Run Structure Prediction</button>
+        <div id="statusLog" class="status-log">Ready. Enter PAT or load an existing Job ID below.</div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">3. Load Saved Job ID</h3>
+        <div class="row">
+          <input id="loadJobInput" placeholder="e.g. fold-1733760000" />
+          <button class="secondary" onclick="loadResults(document.getElementById('loadJobInput').value)">Load</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Visualization Panel -->
+    <div>
+      <div class="card">
+        <div class="toolbar">
+          <button class="secondary" onclick="setStyle('cartoon')">Cartoon</button>
+          <button class="secondary" onclick="setStyle('stick')">Ball &amp; Stick</button>
+          <button class="secondary" onclick="setStyle('surface')">VDW Surface</button>
+          <button class="secondary" onclick="viewer && viewer.zoomTo()">Reset Zoom</button>
+          <button class="secondary" onclick="downloadSnapshot()">📷 PNG</button>
+          <button class="secondary" onclick="downloadAllZip()">⬇ Download Results (.zip)</button>
+        </div>
+        <div id="viewer"></div>
+        <div class="legend">
+          <span><i class="dot" style="background:#0053d6"></i>Very High (pLDDT &gt; 90)</span>
+          <span><i class="dot" style="background:#65cbf3"></i>Confident (70–90)</span>
+          <span><i class="dot" style="background:#ffdb13"></i>Low (50–70)</span>
+          <span><i class="dot" style="background:#ff7d45"></i>Very Low (&lt; 50)</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Confidence Metrics &amp; Per-Residue pLDDT</h3>
+        <div class="metrics">
+          <div class="metric-box"><div class="metric-val" id="mPlddt">—</div><div class="metric-lbl">Mean pLDDT</div></div>
+          <div class="metric-box"><div class="metric-val" id="mPtm">—</div><div class="metric-lbl">pTM</div></div>
+          <div class="metric-box"><div class="metric-val" id="mIptm">—</div><div class="metric-lbl">ipTM</div></div>
+          <div class="metric-box"><div class="metric-val" id="mRank">—</div><div class="metric-lbl">Ranking Score</div></div>
+        </div>
+        <canvas id="plddtChart" height="110"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let viewer = null;
+  let currentPdb = "";
+  let currentJson = null;
+  let currentJobId = "";
+  let chartInstance = null;
+
+  // Auto-detect owner/repo from GitHub Pages URL
+  (function init() {
+    const host = window.location.hostname;
+    const pathParts = window.location.pathname.split('/').filter(Boolean);
+    if (host.endsWith('.github.io') && pathParts.length > 0) {
+      document.getElementById('repoInput').value = `${host.replace('.github.io', '')}/${pathParts[0]}`;
+    } else {
+      document.getElementById('repoInput').value = 'saurabhgayali/colabfold-cuda-precompiled';
+    }
+    const savedPat = localStorage.getItem('cf_cuda_pat');
+    if (savedPat) document.getElementById('patInput').value = savedPat;
+
+    fetch('env.json?t=' + Date.now())
+      .then(r => r.json())
+      .then(env => {
+        const badge = document.getElementById('hwBadge');
+        if (env.gpu_available) {
+          badge.className = 'badge gpu';
+          badge.textContent = `GPU Detected: ${env.gpu_name} (${env.gpu_mem})`;
+        } else {
+          badge.className = 'badge cpu';
+          badge.textContent = `Last Runner: ${env.gpu_name} — Select GPU Runner for Folding`;
+        }
+      }).catch(() => {});
+
+    viewer = $3Dmol.createViewer('viewer', { backgroundColor: '#010409' });
+  })();
+
+  function onRunnerChange() {
+    const runner = document.getElementById('runnerSelect').value;
+    const mode = document.getElementById('modeSelect');
+    if (runner === 'ubuntu-latest') {
+      mode.value = 'featurise_cpu';
+      log('CPU runner selected: switched mode to CPU Featurise / Verify (CUDA binaries require GPU).');
+    } else {
+      mode.value = 'fold';
+    }
+  }
+
+  function onBinaryChange() {
+    const bin = document.getElementById('binarySelect').value;
+    document.getElementById('modelWrap').style.display = (bin === 'cf-af3') ? 'block' : 'none';
+  }
+
+  function log(msg) {
+    document.getElementById('statusLog').textContent = msg;
+  }
+
+  async function dispatchJob() {
+    const repo = document.getElementById('repoInput').value.trim();
+    const pat = document.getElementById('patInput').value.trim();
+    if (!repo || !pat) {
+      alert('Please enter both Repository (owner/repo) and your GitHub PAT.');
+      return;
+    }
+    localStorage.setItem('cf_cuda_pat', pat);
+
+    const jobId = 'fold-' + Math.floor(Date.now() / 1000);
+    currentJobId = jobId;
+    document.getElementById('loadJobInput').value = jobId;
+
+    const payload = {
+      ref: 'main',
+      inputs: {
+        mode: document.getElementById('modeSelect').value,
+        job_id: jobId,
+        runner_label: document.getElementById('runnerSelect').value,
+        binary: document.getElementById('binarySelect').value,
+        model: document.getElementById('modelSelect').value,
+        sequence: document.getElementById('seqInput').value.trim().replace(/\s+/g, ''),
+        use_search: document.getElementById('searchCheck').checked,
+        accept_af3_terms: document.getElementById('termsCheck').checked
+      }
+    };
+
+    log(`Dispatching job ${jobId} to ${repo}...`);
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/fold-gpu.yml/dispatches`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${pat}`,
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      log(`Dispatch failed (${res.status}): ${err}`);
+      return;
+    }
+
+    log(`Job ${jobId} queued! Polling GitHub Actions status...`);
+    pollRunStatus(repo, pat, jobId);
+  }
+
+  async function pollRunStatus(repo, pat, jobId) {
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 8000));
+      const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/fold-gpu.yml/runs?per_page=5`, {
+        headers: { 'Authorization': `Bearer ${pat}`, 'Accept': 'application/vnd.github+json' }
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const run = data.workflow_runs && data.workflow_runs[0];
+      if (run) {
+        log(`Run #${run.run_number} | Status: ${run.status} | Conclusion: ${run.conclusion || 'running'}...`);
+        if (run.status === 'completed') {
+          if (run.conclusion === 'success') {
+            log(`Completed! Loading structure & confidence metrics for ${jobId}...`);
+            setTimeout(() => loadResults(jobId), 4000);
+          } else {
+            log(`Workflow finished with status: ${run.conclusion}. Check Actions logs in GitHub.`);
+          }
+          return;
+        }
+      }
+    }
+  }
+
+  async function loadResults(jobId) {
+    if (!jobId) return;
+    currentJobId = jobId.trim();
+    try {
+      const pdbRes = await fetch(`results/${currentJobId}/${currentJobId}.pdb?t=${Date.now()}`);
+      if (!pdbRes.ok) {
+        log(`No PDB found at results/${currentJobId}/${currentJobId}.pdb (if CPU dry-run/featurise was run, check Actions artifacts).`);
+        return;
+      }
+      currentPdb = await pdbRes.text();
+      renderStructure(currentPdb);
+
+      const jsonRes = await fetch(`results/${currentJobId}/${currentJobId}_confidences.json?t=${Date.now()}`);
+      if (jsonRes.ok) {
+        currentJson = await jsonRes.json();
+        renderMetrics(currentJson, currentPdb);
+      }
+      log(`Loaded results for ${currentJobId}.`);
+    } catch (e) {
+      log(`Error loading results: ${e.message}`);
+    }
+  }
+
+  function plddtColor(atom) {
+    const b = atom.b;
+    if (b >= 90) return '#0053d6';
+    if (b >= 70) return '#65cbf3';
+    if (b >= 50) return '#ffdb13';
+    return '#ff7d45';
+  }
+
+  function renderStructure(pdbText) {
+    viewer.clear();
+    viewer.addModel(pdbText, 'pdb');
+    viewer.setStyle({}, { cartoon: { colorfunc: plddtColor } });
+    viewer.zoomTo();
+    viewer.render();
+  }
+
+  function setStyle(mode) {
+    if (!viewer) return;
+    viewer.removeAllSurfaces();
+    if (mode === 'cartoon') viewer.setStyle({}, { cartoon: { colorfunc: plddtColor } });
+    if (mode === 'stick') viewer.setStyle({}, { stick: { colorfunc: plddtColor, radius: 0.18 } });
+    if (mode === 'surface') {
+      viewer.setStyle({}, { cartoon: { colorfunc: plddtColor, opacity: 0.6 } });
+      viewer.addSurface($3Dmol.SurfaceType.VDW, { opacity: 0.85, colorfunc: plddtColor });
+    }
+    viewer.render();
+  }
+
+  function renderMetrics(conf, pdbText) {
+    document.getElementById('mPtm').textContent = conf.ptm !== undefined ? Number(conf.ptm).toFixed(3) : '—';
+    document.getElementById('mIptm').textContent = conf.iptm !== undefined ? Number(conf.iptm).toFixed(3) : '—';
+    document.getElementById('mRank').textContent = conf.ranking_score !== undefined ? Number(conf.ranking_score).toFixed(3) : '—';
+
+    // Extract CA B-factors (per-residue pLDDT)
+    const plddts = [];
+    const labels = [];
+    pdbText.split('\n').forEach(line => {
+      if (line.startsWith('ATOM') && line.substring(12, 16).trim() === 'CA') {
+        const resNum = line.substring(22, 26).trim();
+        const bFactor = parseFloat(line.substring(60, 66).trim());
+        labels.push(resNum);
+        plddts.push(bFactor);
+      }
+    });
+
+    if (plddts.length > 0) {
+      const mean = plddts.reduce((a, b) => a + b, 0) / plddts.length;
+      document.getElementById('mPlddt').textContent = mean.toFixed(1);
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(document.getElementById('plddtChart'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Per-Residue pLDDT',
+            data: plddts,
+            borderColor: '#58a6ff',
+            backgroundColor: 'rgba(88,166,255,0.15)',
+            fill: true,
+            pointRadius: 0,
+            borderWidth: 2
+          }]
+        },
+        options: {
+          scales: { y: { min: 0, max: 100 } },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+  }
+
+  function downloadSnapshot() {
+    if (!viewer) return;
+    const uri = viewer.pngURI();
+    const a = document.createElement('a');
+    a.href = uri;
+    a.download = `${currentJobId || 'structure'}.png`;
+    a.click();
+  }
+
+  async function downloadAllZip() {
+    if (!currentPdb) {
+      alert('Load or run a structure first.');
+      return;
+    }
+    const zip = new JSZip();
+    const id = currentJobId || 'fold-result';
+    zip.file(`${id}.pdb`, currentPdb);
+    if (currentJson) zip.file(`${id}_confidences.json`, JSON.stringify(currentJson, null, 2));
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${id}-results.zip`;
+    a.click();
+  }
+</script>
+</body>
+</html>
