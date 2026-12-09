@@ -1,5 +1,12 @@
 # colabfold-cuda
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1bjYkD2bMpSf22ZsaLEPBsCbA6MBZFm7w?usp=sharing)
+[![GitHub Release](https://img.shields.io/github/v/release/saurabhgayali/colabfold-cuda-precompiled?label=Precompiled%20CUDA%2012%20Binaries)](https://github.com/saurabhgayali/colabfold-cuda-precompiled/releases/latest)
+
+> **Precompiled CUDA 12 Binaries & Zero-Compile Colab Runner:**  
+> Ready-to-run multi-architecture (`sm_75`–`sm_90`) Linux CUDA 12 executables (`cf-af3`, `cf-af2`, `cf-ef2`, `cf-bioemu2`, `cf-rfd4p`, `cf-msap`, `cf-mfold`) are available in the [Releases](https://github.com/saurabhgayali/colabfold-cuda-precompiled/releases/latest) section—no `nvcc` compilation needed. Launch the [Google Colab Notebook](https://colab.research.google.com/drive/1bjYkD2bMpSf22ZsaLEPBsCbA6MBZFm7w?usp=sharing) on a T4/L4/A100 GPU to run predictions and generate interactive 3D and confidence reports out of the box.
+
+
 Protein structure prediction on an NVIDIA GPU: AlphaFold 2, AlphaFold 3 and the models built on it, ESMFold2
 and BioEmu2, as native CUDA programs. Each model is one command at the top of the checkout (`./cf-af3`, `./cf-af2`,
 `./cf-ef2`, ...). You give it a sequence or an AlphaFold 3 job file and it writes a structure with its confidence
