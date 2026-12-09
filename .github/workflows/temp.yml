@@ -31,13 +31,17 @@ jobs:
           wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb
           sudo dpkg -i cuda-keyring_1.1-1_all.deb
           sudo apt-get update -qq
-          sudo apt-get install -y -qq cuda-nvcc-12-6 cuda-cudart-dev-12-6 libcublas-dev-12-6
+          sudo apt-get install -y -qq cuda-nvcc-12-6 cuda-cudart-dev-12-6 libcublas-dev-12-6 cuda-cupti-12-6
           echo "/usr/local/cuda-12.6/bin" >> $GITHUB_PATH
           echo "CUDA_HOME=/usr/local/cuda-12.6" >> $GITHUB_ENV
-          echo "LD_LIBRARY_PATH=/usr/local/cuda-12.6/lib64:${LD_LIBRARY_PATH}" >> $GITHUB_ENV
+          echo "CPATH=/usr/local/cuda-12.6/include:/usr/local/cuda-12.6/extras/CUPTI/include:${CPATH}" >> $GITHUB_ENV
+          echo "LIBRARY_PATH=/usr/local/cuda-12.6/lib64:/usr/local/cuda-12.6/extras/CUPTI/lib64:${LIBRARY_PATH}" >> $GITHUB_ENV
+          echo "LD_LIBRARY_PATH=/usr/local/cuda-12.6/lib64:/usr/local/cuda-12.6/extras/CUPTI/lib64:${LD_LIBRARY_PATH}" >> $GITHUB_ENV
 
-      - name: Verify nvcc
-        run: nvcc --version
+      - name: Verify nvcc and cupti.h
+        run: |
+          nvcc --version
+          find /usr/local/cuda-12.6 -name "cupti.h"
 
       - name: Compile multi-arch binaries
         run: |
