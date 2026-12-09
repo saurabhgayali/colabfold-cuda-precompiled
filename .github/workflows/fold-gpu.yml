@@ -1,0 +1,102 @@
+name: Run CUDA Protein Folding (GPU Runner)
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Unique Job ID'
+        required: true
+        default: 'test-fold-001'
+        type: string
+      runner_label:
+        description: 'Runner Label (e.g., gpu-t4-4-core, gpu-a100, self-hosted, or ubuntu-latest for dry-run)'
+        required: true
+        default: 'gpu-t4-4-core'
+        type: string
+      binary:
+        description: 'Precompiled Binary (cf-af3, cf-af2, cf-ef2, cf-bioemu2, cf-rfd4p, cf-msap, cf-mfold)'
+        required: true
+        default: 'cf-af3'
+        type: string
+      model:
+        description: 'Model checkpoint for cf-af3 (e.g., boltz2, af3, chai1, protenix2)'
+        required: true
+        default: 'boltz2'
+        type: string
+      sequence:
+        description: 'Amino acid sequence (or colon-separated multimer chains)'
+        required: true
+        default: 'GWSTELEKHREELKEFLKKEGITNVEIRIDNGRLEVRVEGGTERLKRFLEELRQKLEKKGYTVDIKIE'
+        type: string
+      use_search:
+        description: 'Run MMseqs2 alignment search (--search)'
+        required: true
+        default: true
+        type: boolean
+      accept_af3_terms:
+        description: 'Accept DeepMind AF3 academic terms (required only for --model=af3)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  fold:
+    runs-on: ${{ inputs.runner_label }}
+    steps:
+      - name: Download Precompiled CUDA 12 Binary
+        run: |
+          BIN="${{ inputs.binary }}"
+          curl -fL "https://github.com/saurabhgayali/colabfold-cuda-precompiled/releases/latest/download/${BIN}" -o "${BIN}"
+          chmod +x "${BIN}"
+
+      - name: Verify Binary (CPU Dry-Run on ubuntu-latest)
+        if: inputs.runner_label == 'ubuntu-latest'
+        run: |
+          echo "Running CPU dry-run verification (no GPU attached to ubuntu-latest)..."
+          ./${{ inputs.binary }} --help
+
+      - name: Verify NVIDIA GPU & CUDA
+        if: inputs.runner_label != 'ubuntu-latest'
+        run: nvidia-smi
+
+      - name: Run Structure Prediction
+        if: inputs.runner_label != 'ubuntu-latest'
+        run: |
+          mkdir -p out
+          BIN="./${{ inputs.binary }}"
+          ARGS="--sequence=${{ inputs.sequence }} --out=out/${{ inputs.job_id }}.pdb"
+
+          if [ "${{ inputs.binary }}" = "cf-af3" ]; then
+            ARGS="$ARGS --model=${{ inputs.model }}"
+          fi
+          if [ "${{ inputs.use_search }}" = "true" ]; then
+            ARGS="$ARGS --search"
+          fi
+          if [ "${{ inputs.accept_af3_terms }}" = "true" ]; then
+            ARGS="$ARGS --accept-model-terms=alphafold3"
+          fi
+
+          $BIN $ARGS
+
+      - name: Publish Results to gh-pages (for Instant Web Viewer)
+        if: inputs.runner_label != 'ubuntu-latest'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin gh-pages || git checkout --orphan gh-pages
+          git checkout gh-pages || git checkout -b gh-pages
+          mkdir -p results/${{ inputs.job_id }}
+          cp out/${{ inputs.job_id }}* results/${{ inputs.job_id }}/
+          git add results/${{ inputs.job_id }}
+          git commit -m "Add folding result ${{ inputs.job_id }}" || true
+          git push origin gh-pages
+
+      - name: Upload Prediction Artifacts
+        if: inputs.runner_label != 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fold-${{ inputs.job_id }}
+          path: out/${{ inputs.job_id }}*
